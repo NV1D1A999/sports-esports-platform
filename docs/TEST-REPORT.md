@@ -850,3 +850,87 @@ user-web standalone :13001 + 模拟 Caddy `handle/handle_path` 的 Go 反向代�
 - Render 免费 Postgres：30 天无活动删除；Neon 免费：每月 100 CU-hours、
   1 GB、闲置 5 分钟缩零、无自动备份。
 - Vercel Hobby：每月 100 GB 带宽；大陆访问默认域名可能不稳定或需 VPN。
+
+## 免费部署改走 Render 全家桶（2026-12-05 01:46–02:00 CST）
+
+背景：Vercel 路线走不通——用户 01:46 说中国大陆手机号收不到 Vercel 注册验证码。
+本次改走 Render 一家包办：前端 user-web 也上 Render（免费 Node 服务），
+与 Go 后端、免费 Postgres 同在 Render，不用 Vercel。
+阿里云完全没碰；没买任何付费服务；没接真实赔率源；手工录入保持 410 关闭；
+没替用户注册任何新账号。
+
+### 1. 本次改动（只改部署相关，不改业务代码）
+
+- `render.yaml` 增加第二个服务 `sports-esports-user-web`（env: node，
+  rootDir: user-web，免费档）：
+  - 构建：`npm install && npm run build`；启动：`node .next/standalone/server.js`
+    （next.config.js 早已设 `output: "standalone"`，不用整个 node_modules）。
+  - 环境变量：`NODE_VERSION=22`、`NODE_ENV=production`、
+    `NEXT_PUBLIC_USER_API_BASE=https://sports-esports-backend.onrender.com`
+    （占位值，按 Blueprint 默认后端服务名推断；部署后核对真实地址，不一致就改掉并 Redeploy）。
+  - 不设 `NEXT_BASE_PATH` / `NEXT_PUBLIC_BASE_PATH`：Render 部署在根路径，
+    不带 `/sports` 前缀。不设 `healthCheckPath`：健康检查会一直唤醒服务，烧免费实例小时数。
+  - 后端服务与数据库定义不变（`USER_WEB_ORIGIN` 仍为 `sync: false`，
+    前端地址拿到后回填）。
+- `docs/DEPLOY-FREE-TIER.md` 重写为 Render 全家桶版（Vercel 章节全部删除）：
+  部署顺序、核对后端地址、回填 CORS、验证、免费档限制、以后更新。
+- 本地文件恢复：本次开始时发现本地工作区的 `render.yaml` 与
+  `docs/DEPLOY-FREE-TIER.md` 不在磁盘上（VM 重置丢失），已从 GitHub
+  raw 取回原文再改写，并拷回本地工作区；`docs/TEST-REPORT.md` 本地与
+  仓库一致（852 行），本次在其后追加本节。
+
+### 2. 本地验证（实测，以推送的 GitHub 树为准，`$HOME/.cache/sports-repo`）
+
+- `render.yaml`：pyyaml 解析 + 结构断言通过——2 个服务 + 1 个数据库；
+  后端 env go / 免费档 / healthCheckPath /healthz；前端 env node / 免费档 /
+  构建与启动命令 / NODE_VERSION 22 / 占位 API 地址 / 不含 basePath 变量；
+  后端 USER_WEB_ORIGIN 为 `sync: false`。
+- Go 后端：`go vet ./...` + `go build`（Go 1.23.0 新装到 /tmp/go）通过，
+  产物 11,702,532 字节，与上次推送验证的字节数一致。
+- user-web：`npm install` + `npm run build`（环境变量
+  `NEXT_PUBLIC_USER_API_BASE=https://sports-esports-backend.onrender.com`，
+  不设 basePath）通过，10 页生成；`grep` 确认占位 API 地址已打进客户端 chunk。
+- standalone 实测：`node .next/standalone/server.js`（PORT=13001）启动后，
+  `/`、`/sports`、`/esports`、`/support`、`/manifest.webmanifest` 全部 200，
+  首页含“暂无赛事”、底部导航 5 项齐全；进程 RSS 约 106 MB，
+  512 MB 免费档够用（0.1 CPU 下首个请求 0.03 秒，本地机器；Render 冷启动另算）。
+  测试后服务已停，无残留监听端口。
+- 未验证的（诚实记录）：Render 线上构建、线上首页/接口/注册全流程——
+  都还没部署，无法验证；本节不写任何线上验证结果。
+
+### 3. 免费档限制（本次新增的实话，2026-12-05 查 Render 官方说明复核）
+
+- **750 免费实例小时是每个工作区每月共享的**，两个免费服务共用，
+  不是每个服务各 750 小时。两个服务都 24 小时醒着只能撑约 15 天；
+  平时靠 15 分钟无访问自动休眠省小时数；用完后所有免费服务停到下个月 1 号。
+  **千万不要加定时 ping 保活**——保活会烧光小时数。
+- **注意**：如果战绩 App 的后端也在同一个 Render 工作区跑免费服务，
+  小时数也是共用的，部署前请先在 Render 仪表板看剩余小时数。
+- 每个免费服务 512 MB、0.1 CPU；休眠后唤醒约 1 分钟；前端和后端各睡各的，
+  手机第一次打开要等两次唤醒。每月 500 构建分钟；Hobby 工作区每月 5 GB 出站带宽。
+- 免费 Postgres 创建 30 天后删除（+14 天宽限）；Neon 免费每月 100 CU-hours、1 GB。
+
+### 4. 还剩什么：需要用户在浏览器里点的步骤（子代理做不了）
+
+按 `docs/DEPLOY-FREE-TIER.md` 的顺序（Render 全家桶版）：
+
+1. **Render Blueprint（先做）**：用已有 Render 账号登录 → New → Blueprint →
+   选仓库 `NV1D1A999/sports-esports-platform` → 一次创建两个服务
+   `sports-esports-backend`、`sports-esports-user-web` 与数据库
+   `sports-esports-db` → `JWT_SECRET` 与 `ADMIN_INIT_PASSWORD` 由 Render
+   自动生成，生成后复制保存好。数据库二选一：Render 免费 Postgres
+   （什么都不用做，30 天后删除）或 Neon 免费档（用户已有 Neon 账号，
+   在 Neon 项目 `valorant-pro-tracker` 里新建一个库，把连接串填进 Render
+   的 `DATABASE_URL` 覆盖 Blueprint 的值；不要在 Neon 里替用户建库，
+   步骤已写进指南）。
+2. **核对后端地址**：去 Render 仪表板看后端真实地址；如果和占位值
+   `https://sports-esports-backend.onrender.com` 不一致，去前端服务的
+   Environment 页面改 `NEXT_PUBLIC_USER_API_BASE`，再点 Manual Deploy
+   重新构建前端（只重启不生效）。
+3. **回填 CORS**：回后端服务把 `USER_WEB_ORIGIN` 填成前端地址
+   （例如 `https://sports-esports-user-web.onrender.com`），点 Manual Deploy
+   或重启后端，否则手机端登录会因跨域失败。
+4. **验证**（指南第四节）：首页 200 显示“暂无赛事”、接口空列表、
+   供应商 `not_configured`、手工录入 410、注册→钱包 1000→建工单 201
+   （测完删测试账号）。
+
