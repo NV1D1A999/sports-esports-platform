@@ -1,0 +1,25 @@
+# sports-platform 用户端（Next.js standalone server.js）
+# 监听 127.0.0.1:13001，只接受本机 Caddy 反代，不直接对外暴露。
+[Unit]
+Description=BETBOOM-style sports platform user web (sports)
+After=network.target sports-backend.service
+Wants=sports-backend.service
+
+[Service]
+Type=simple
+User=sports
+Group=sports
+WorkingDirectory=/opt/sports/user-web
+Environment=PORT=13001
+Environment=HOSTNAME=127.0.0.1
+# Node 堆上限 384MB，配合下面的 MemoryMax 使用
+Environment=NODE_OPTIONS=--max-old-space-size=384
+ExecStart=/usr/bin/node server.js
+Restart=on-failure
+RestartSec=5
+# 2 GiB 小内存 VPS 的硬上限：Next.js 常驻约 200-300MB
+MemoryMax=512M
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
