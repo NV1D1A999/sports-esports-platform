@@ -1,0 +1,113 @@
+# 独立 Web 管理后台 — Docker Compose
+# 用法（在项目根目录）：cp .env.example .env  # 填好后再 up
+#   docker compose -f deploy/compose.yaml --env-file .env up -d
+# 红线：本平台只管理合法赛事信息、数据展示、虚拟积分模拟及系统运营。
+#   绝不做真钱博彩资金管理、提款审批、充值提现、积分兑现金、规避监管功能。
+# 密钥规则：不要把任何真实密钥写进本文件，一律用 ${VAR:?} 从 .env / 环境读取。
+# 网络：只有 caddy 对外暴露 80/443；其余服务只在内网互访，不映射宿主机端口。
+
+name: sports-esports-admin
+
+services:
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      POSTGRES_DB: ${POSTGRES_DB:?}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # 首次启动后手动执行迁移（集成方负责）：
+      #   psql "$DATABASE_URL" -f migrations/00008_admin.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:?} -d ${POSTGRES_DB:?}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    networks:
+      - admin-net
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # 如需密码，取消下一行注释并在 .env 设 REDIS_PASSWORD；
+    # admin-api 的 REDIS_ADDR 须同步带上密码配置（见后端文档）。
+    # command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?}"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    networks:
+      - admin-net
+
+  admin-api:
+    build:
+      context: ../admin-backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?}
+      REDIS_ADDR: ${REDIS_ADDR:?}
+      JWT_SECRET: ${JWT_SECRET:?}
+      ADMIN_INIT_EMAIL: ${ADMIN_INIT_EMAIL:?}
+      ADMIN_INIT_PASSWORD: ${ADMIN_INIT_PASSWORD:?}
+      ADMIN_WEB_ORIGIN: ${ADMIN_WEB_ORIGIN:?}
+      # 可选：REDIS_PASSWORD=${REDIS_PASSWORD:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    # 只对内网暴露 8080，不映射宿主机端口；对外统一走 caddy。
+    expose:
+      - "8080"
+    networks:
+      - admin-net
+
+  admin-web:
+    build:
+      context: ../admin-web
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      NEXT_PUBLIC_ADMIN_API_URL: ${NEXT_PUBLIC_ADMIN_API_URL:?}
+    depends_on:
+      - admin-api
+    # 只对内网暴露 3000，不映射宿主机端口；对外统一走 caddy。
+    expose:
+      - "3000"
+    networks:
+      - admin-net
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      ADMIN_HOST: ${ADMIN_HOST:?}
+    # 唯一对外端口：80（自动跳转 HTTPS）与 443（自动 HTTPS）。
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - admin-api
+      - admin-web
+    networks:
+      - admin-net
+
+volumes:
+  pgdata:
+  redisdata:
+  caddy-data:
+  caddy-config:
+
+networks:
+  admin-net:
+    driver: bridge
