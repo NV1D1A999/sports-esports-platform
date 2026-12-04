@@ -1,0 +1,24 @@
+# 依赖与构建产物
+node_modules/
+.next/
+out/
+dist/
+build/
+*.tsbuildinfo
+
+# Go
+admin-backend/admin-backend
+admin-backend/*.test
+
+# 环境与密钥（绝不进仓库）
+.env
+.env.local
+*.keystore
+*.jks
+*.pem
+*.key
+
+# 本地备份与临时文件
+admin-backend/backups/
+*.log
+.DS_Store
