@@ -1,0 +1,22 @@
+# sports-platform 后端（Go 二进制）
+# 监听 127.0.0.1:18080，只接受本机 Caddy 反代，不直接对外暴露。
+[Unit]
+Description=BETBOOM-style sports platform backend (sports-api)
+After=network.target postgresql.service redis-server.service
+Wants=postgresql.service redis-server.service
+
+[Service]
+Type=simple
+User=sports
+Group=sports
+WorkingDirectory=/opt/sports/backend
+EnvironmentFile=/opt/sports/.env
+ExecStart=/opt/sports/backend/sports-backend
+Restart=on-failure
+RestartSec=5
+# 2 GiB 小内存 VPS 的硬上限：后端常驻约 30MB，256MB 足够，超了直接杀掉不拖垮整机
+MemoryMax=256M
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
