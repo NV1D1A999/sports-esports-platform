@@ -1,8 +1,26 @@
-# Render Blueprint：BETBOOM 风格体育电竞平台后端（Go）+ 免费 Postgres。
-# 用法：把本仓库连到 Render 后，Render 会按此文件创建服务与数据库。
-# 注意：Render 免费 Postgres 30 天无活动会被删除（见 docs/DEPLOY-FREE-TIER.md），
-# 正式一点请改用 Neon 免费 Postgres（用户已有 Neon 账号），把 DATABASE_URL 换成 Neon 的连接串。
+# Render Blueprint：BETBOOM 风格体育电竞平台（Render 全家桶，不用 Vercel）。
+#
+# 2026-12-05 改走 Render 全家桶的原因：Vercel 注册要收中国大陆手机号验证码，
+# 用户收不到，Vercel 路线放弃。前端改由 Render 的免费 Node 服务托管。
+# 完整步骤见 docs/DEPLOY-FREE-TIER.md；香港阿里云 VPS 只给 VALORANT 战绩 App
+# 用，本平台不部署在那里。
+#
+# 用法：把本仓库连到 Render 后，Render 会按此文件创建两个 Web Service + 一个免费数据库。
+# 顺序：Blueprint 一次建好两个服务 → 核对后端真实地址 → 前端 NEXT_PUBLIC_USER_API_BASE
+# 不对就改掉并 Redeploy 前端 → 再回填后端的 USER_WEB_ORIGIN 并重启后端。
+#
+# 免费档实话（2026-12-05 查 Render 官方免费档说明与多家 2026 年 11–12 月复核）：
+# - 每个工作区每月共 750 免费实例小时，两个免费服务共享这 750 小时；
+#   两个服务都 24 小时醒着只能撑约 15 天，平时靠 15 分钟无访问自动休眠省小时数。
+#   小时数用完后，所有免费服务停到下个月 1 号。千万不要加定时 ping 保活——保活会烧光小时数。
+#   注意：如果战绩 App 的后端也在同一个 Render 工作区跑免费服务，小时数也是共用的，
+#   部署前请先在 Render 仪表板看剩余小时数。
+# - 每个免费服务 512 MB 内存、0.1 CPU；15 分钟无访问休眠，下次打开约等 1 分钟唤醒。
+# - 免费 Postgres 1 GB，创建 30 天后删除（+14 天宽限），只适合预览；正式一点请用 Neon。
+# - 每月 500 构建分钟；Hobby 工作区每月 5 GB 出站带宽。
+
 services:
+  # --- 后端（Go，含公开 /api/v1 与管理 /api/admin/v1）---
   - type: web
     name: sports-esports-backend
     env: go
@@ -26,8 +44,8 @@ services:
         value: ./migrations
       - key: BACKUP_DIR
         value: ./backups
-      # USER_WEB_ORIGIN：Vercel 部署拿到域名后，把它填成 Vercel 的地址
-      # （例如 https://sports-esports-platform.vercel.app），再在 Render 点
+      # USER_WEB_ORIGIN：前端部署拿到地址后，把它填成前端地址
+      # （例如 https://sports-esports-user-web.onrender.com），再在 Render 点
       # Manual Deploy → Deploy latest commit（或重启服务）让后端生效。
       # 不填时浏览器跨域请求会被后端拒绝，手机端登录/注册会失败。
       - key: USER_WEB_ORIGIN
@@ -36,6 +54,36 @@ services:
         value: ""
       - key: MAIL_PROVIDER
         value: ""
+
+  # --- 前端 user-web（Next.js 15，standalone 输出，手机打开的页面）---
+  # 内存说明：next.config.js 已设 output: "standalone"，启动命令只跑
+  # standalone server.js（约 100–200 MB），不用整个 node_modules，
+  # 512 MB 免费档够用；不要改成 `next start`（更占内存）。
+  # 冷启动说明：免费服务 15 分钟无访问会休眠，前端和后端各睡各的；
+  # 手机第一次打开要等前端唤醒（约 1 分钟），首个接口请求还要等后端唤醒。
+  - type: web
+    name: sports-esports-user-web
+    env: node
+    rootDir: user-web
+    buildCommand: npm install && npm run build
+    startCommand: node .next/standalone/server.js
+    plan: free
+    # 不设 healthCheckPath：Render 默认只检查端口是否监听；健康检查会一直
+    # 唤醒服务，烧免费实例小时数，所以不设。
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      # NEXT_PUBLIC_USER_API_BASE：构建时写进页面的后端地址，末尾不要加斜杠。
+      # 占位值按 Blueprint 默认服务名推断（https://sports-esports-backend.onrender.com）：
+      # 后端部署完成后，先去 Render 仪表板核对后端真实地址；如果不一致，在这里改成
+      # 真实地址再点 Manual Deploy → Deploy latest commit 重新构建前端才生效。
+      # 注意：改这个值必须重新构建（Redeploy），只重启不生效。
+      - key: NEXT_PUBLIC_USER_API_BASE
+        value: https://sports-esports-backend.onrender.com
+      # 不设 NEXT_BASE_PATH / NEXT_PUBLIC_BASE_PATH：Render 部署在根路径，
+      # 留空时前端走 /、/sports、/esports，不带 /sports 前缀。
 
 databases:
   - name: sports-esports-db
