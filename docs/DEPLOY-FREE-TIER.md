@@ -109,6 +109,25 @@
 - 前端 `NEXT_PUBLIC_USER_API_BASE` 改了 → Render 里改完点 Manual Deploy
   （它是构建时写进页面的值，改完必须重新部署才生效）。
 
+### 仪表板改动必须同步回仓库（2026-12-05 教训）
+
+2026-12-05 首次部署时，有 3 处设置是直接在 Render 仪表板上手改才跑通的，
+当时仓库里的 `render.yaml` 还是旧值——以后再按 Blueprint 同步会被覆盖回去。
+这 3 处已同步回 `render.yaml`，以后只改仓库文件，不要再只改仪表板：
+
+1. 前端 Build Command 改为 `npm install --include=dev && npm run build`——
+   原来 `NODE_ENV=production` 会跳过 devDependencies，构建时找不到 tailwindcss。
+2. 前端 Start Command 改为 `npm start`（即 `next start`，读 `$PORT`）——
+   原来 `node .next/standalone/server.js` 在 Render 上 502 且页面无样式、无 JS 互动。
+3. 前端加环境变量 `HOSTNAME=0.0.0.0`——standalone 默认绑容器主机名，
+   Render 代理连不上。
+4. 后端三项补齐（部署时仪表板上缺失后补上）：`USER_WEB_ORIGIN`=
+   `https://sports-esports-user-web.onrender.com`、`PORT=10000`、
+   `SPORTS_PROVIDER=static`。
+
+**不要在 Render 仪表板上再按 Blueprint 同步**——同步会按仓库旧值覆盖，
+只改仓库文件、推 main 即可。
+
 ## 七、本次不部署的部分
 
 - admin-web（管理后台）：留在本地，不上 Render。

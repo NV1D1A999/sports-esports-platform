@@ -934,3 +934,30 @@ user-web standalone :13001 + 模拟 Caddy `handle/handle_path` 的 Go 反向代�
    供应商 `not_configured`、手工录入 410、注册→钱包 1000→建工单 201
    （测完删测试账号）。
 
+
+## Render 仪表板改动同步回仓库（2026-12-05）
+
+Render 部署已完成并验证通过，但有 3 处设置是部署时直接在 Render 仪表板上改的，
+仓库里的 render.yaml 还是旧值——以后再按 Blueprint 同步会被覆盖回去。
+本次把这 3 处（及后端补齐的 3 项）同步回仓库，只改部署配置，未动业务代码；
+未在 Render 仪表板上再按 Blueprint 同步（会触发重新部署）。
+
+### 同步内容
+
+| # | 位置 | 旧值（仓库） | 新值（仪表板实测有效，已同步） | 原因 |
+| --- | --- | --- | --- | --- |
+| 1 | 前端 Build Command | `npm install && npm run build` | `npm install --include=dev && npm run build` | `NODE_ENV=production` 会跳过 devDependencies，构建时找不到 tailwindcss |
+| 2 | 前端 Start Command | `node .next/standalone/server.js` | `npm start`（即 `next start`，读 `$PORT`） | standalone 启动在 Render 上 502 且页面无样式、无 JS 互动 |
+| 3 | 前端环境变量 | 无 | `HOSTNAME=0.0.0.0` | standalone 默认绑容器主机名，Render 代理连不上 |
+| 4 | 后端 USER_WEB_ORIGIN | `sync: false`（空值） | `https://sports-esports-user-web.onrender.com` | 部署时仪表板上缺失后补上；空值会导致浏览器跨域请求被拒 |
+| 5 | 后端 PORT | 缺失 | `"10000"` | 部署时仪表板上缺失后补上 |
+| 6 | 后端 SPORTS_PROVIDER | 缺失 | `static` | 部署时仪表板上缺失后补上；static = 无实时源，只显示空状态 |
+
+### 校验与推送
+
+- 本地校验：`python3 -c yaml.safe_load` 解析通过；断言 6 项全部符合新值。
+- 推送：render.yaml、docs/DEPLOY-FREE-TIER.md、docs/TEST-REPORT.md 三个文件
+  一次提交推到 GitHub `NV1D1A999/sports-esports-platform` main 分支。
+- docs/DEPLOY-FREE-TIER.md 第六节新增“仪表板改动必须同步回仓库”小节，
+  记录这 3 处同步的原因与“不要在仪表板上再按 Blueprint 同步”的提醒。
+- 本次未动业务代码、未碰阿里云、未动其他项目。
