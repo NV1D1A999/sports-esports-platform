@@ -1,0 +1,27 @@
+# 联调用本地测试变体（原生部署，无 Docker）。
+# 与已交付的 deploy/Caddyfile 唯一差别：上游改为本机 127.0.0.1:3000/8080。
+# 不要改 deploy/Caddyfile 本身。
+localhost {
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        Referrer-Policy "strict-origin-when-cross-origin"
+        Permissions-Policy "camera=(), microphone=(), geolocation=()"
+        -Server
+    }
+    reverse_proxy 127.0.0.1:3000
+    handle /api/* {
+        reverse_proxy 127.0.0.1:8080
+    }
+    handle /ws/* {
+        reverse_proxy 127.0.0.1:8080
+    }
+    handle /healthz {
+        reverse_proxy 127.0.0.1:8080
+    }
+    log {
+        output stdout
+        format json
+    }
+}
