@@ -1,0 +1,20 @@
+# Caddy 追加片段 — sports-platform（BETBOOM 风格体育电竞平台）
+# 插入位置：VPS 现有 :80 站点块的开头（deploy-vps.sh 自动插入，并先备份 Caddyfile）。
+# 关键点：
+# - /sports/* 不 strip 前缀：Next.js 的 basePath=/sports 是应用自己路由的，
+#   反代必须原样转发 /sports/...，否则首页和 /sports/esports 会 404。
+# - /sports-api/* 必须 strip 前缀：后端路由本身就是 /api/v1/...，
+#   /sports-api/api/v1/events 要去掉 /sports-api 后变成 /api/v1/events。
+# - 放在站点块最前面：优先于 tracker 的 catch-all 规则，不抢 tracker 的
+#   /valorant-pro-tracker/* 和 /api/* 路由。
+# - 只用已开放的 80 端口，不新开端口，不用改阿里云安全组。
+
+	# BEGIN sports-platform
+	@sports path /sports /sports/*
+	handle @sports {
+		reverse_proxy 127.0.0.1:13001
+	}
+	handle_path /sports-api/* {
+		reverse_proxy 127.0.0.1:18080
+	}
+	# END sports-platform
