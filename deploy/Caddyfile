@@ -1,0 +1,42 @@
+# 独立 Web 管理后台 — Caddy 反向代理
+# 唯一对外入口：{$ADMIN_HOST}（默认 localhost，见 .env.example）。
+# TLS：Caddy 自动 HTTPS（生产用域名时自动签发 Let's Encrypt 证书）。
+# 本地用 localhost / IP 时，Caddy 使用内部 CA，会有浏览器证书警告，
+# 属预期行为（见 docs/ADMIN-MANUAL.md），不要因此关闭 HTTPS 改走明文。
+# 上游均只在 Docker 内网监听，不直接对外暴露。
+
+{$ADMIN_HOST:localhost} {
+    # 安全头（应用层也可再设，此处为兜底）
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        Referrer-Policy "strict-origin-when-cross-origin"
+        Permissions-Policy "camera=(), microphone=(), geolocation=()"
+        # 管理后台不做跨站嵌入；如前端确需放宽 frame-ancestors，改由应用层 CSP 决定。
+        -Server
+    }
+
+    # 管理后台前端
+    reverse_proxy admin-web:3000
+
+    # 后端 API
+    handle /api/* {
+        reverse_proxy admin-api:8080
+    }
+
+    # WebSocket 预留（实时比分 / 通知推送用；后端未实现时返回 502 属预期）
+    handle /ws/* {
+        reverse_proxy admin-api:8080
+    }
+
+    # 健康检查不经过前端
+    handle /healthz {
+        reverse_proxy admin-api:8080
+    }
+
+    log {
+        output stdout
+        format json
+    }
+}
