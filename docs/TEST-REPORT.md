@@ -754,3 +754,99 @@ user-web standalone :13001 + 模拟 Caddy `handle/handle_path` 的 Go 反向代�
   环境；本机无头浏览器此前已被策略拦截）。
 - 依赖服务器的项（VPS 部署、真机 14 项、邮件接通、赔率真实
   调用）本次未动，不在此列，见上文各节。
+
+---
+
+## 免费替代部署准备（Vercel + Render，2026-12-05 01:15–01:35 CST）
+
+背景：用户 01:14 明确“不要去动我的香港阿里云”，01:16 进一步确认
+阿里云 HK VPS 只给 VALORANT 战绩 App 单独用，BETBOOM 平台不得部署在那里。
+本次改走免费云部署：Vercel（用户端）+ Render（Go 后端）+ 免费 Postgres。
+**注意：本次只做到“代码进 GitHub + 部署配置就绪”，Vercel/Render 的
+部署本身还没做——那两步需要在浏览器里用用户本人的账号点授权/填环境变量，
+子代理无法代办（见第 5 条）。手机能打开的地址目前还没有。**
+
+### 1. GitHub 仓库已创建并推送（实测）
+
+- 仓库：`NV1D1A999/sports-esports-platform`（公开，`main` 分支），
+  地址 https://github.com/NV1D1A999/sports-esports-platform 。
+- 推送方式：GitHub Connector（classic PAT，repo + workflow），
+  先试 Git Data API（blobs）失败——空仓库调 create-blob 返回 409
+  "Git Repository is empty"；改走 Contents API 逐文件 PUT 后成功。
+- 结果：**144 个文件全部推上，失败 0**（日志 /tmp/push2.log，已随 VM 重置丢失；
+  仓库侧已用 API 复核，见第 2 条）。
+- 推送内容：user-web、admin-backend、admin-web、migrations、design、docs、
+  deploy、render.yaml、.gitignore。**没推的**：项目根目录 `.env`（含真实密钥，
+  已排除）、node_modules、.next、admin-backend/backups、deploy/vps 的两个
+  预编译大文件（sports-backend 11.6MB、user-web-standalone.tar.gz 23.6MB，
+  VPS 路线专用，免费云部署用源码构建，不需要它们）。
+- 密钥扫描：推之前扫过全树——无真实 API Key/私钥/手机号/短信验证码/邮箱；
+  仓库侧复核 `GET /contents/.env` 返回 404，`deploy/vps/sports-backend` 404。
+
+### 2. 仓库侧复核（API 实测）
+
+- `GET /repos/NV1D1A999/sports-esports-platform`：200，public，main 分支。
+- `GET /git/trees/main?recursive=1`：195 个条目，关键文件都在：
+  render.yaml、user-web/package.json、user-web/next.config.js、
+  admin-backend/Dockerfile、admin-backend/main.go、
+  admin-backend/migrations/00008–00011、docs/DEPLOY-FREE-TIER.md、
+  .gitignore、migrations/00008_admin.sql。
+
+### 3. 为免费云部署做的代码改动（只改部署相关，不改业务）
+
+- 新增 `render.yaml`（Render Blueprint）：Go 服务 `sports-esports-backend`
+  （env: go，rootDir: admin-backend，`go build`，免费档）+ 免费 Postgres
+  `sports-esports-db`；`JWT_SECRET` 与 `ADMIN_INIT_PASSWORD` 由 Render
+  自动生成；`USER_WEB_ORIGIN` 留空待填 Vercel 地址。
+- 新增 `admin-backend/migrations/`（仓库根目录 migrations/ 00008–00011
+  的部署用副本，两边 diff 一致），并在 Dockerfile 里加
+  `COPY migrations /app/migrations` + `ENV MIGRATIONS_DIR=/app/migrations`
+  （原来 Dockerfile 不拷迁移文件，容器里启动会跳过迁移、表建不出来）。
+  render.yaml 里 `MIGRATIONS_DIR=./migrations`。
+- 新增 `docs/DEPLOY-FREE-TIER.md`：完整免费部署指南（Render → Vercel →
+  CORS 接通顺序、每个环境变量的准确值、免费档限制、以后怎么更新）。
+- Redis 不用配：后端 `REDIS_ADDR` 为空时只打警告降级（登录锁定与在线统
+  计降级），不影响启动；Render 免费档没有 Redis，符合设计。
+
+### 4. 本地验证（实测）
+
+- `go vet ./...` + `go build`（以推送的 /tmp/sports-repo 树为准）：通过，
+  产物 11,702,532 字节。验证中途 /tmp 满过一次（512M tmpfs），
+  删了 71MB 的 Go 安装包并把 GOCACHE/TMPDIR 改到 ~/.cache 后通过。
+- user-web `npm run build`（推送的同一份代码）：**Compiled successfully
+  in 10.0s**，类型检查通过，10 页生成（/、/sports、/esports、
+  /events/[id]、/me、/simulated、/support、manifest 等）。
+  中途 exec 服务重启过一次，/tmp 被清空，构建日志丢失；重跑一次确认通过。
+- 未验证的（诚实记录）：Vercel 构建、Render 构建、线上首页/接口/注册
+  全流程——都还没部署，无法验证；本节不写任何线上验证结果。
+
+### 5. 还剩什么：需要用户在浏览器里点的授权（子代理做不了）
+
+按 `docs/DEPLOY-FREE-TIER.md` 的顺序：
+
+1. **Render**（先做）：用已有 Render 账号登录 → New → Web Service →
+   选仓库 `NV1D1A999/sports-esports-platform` → 按 render.yaml 建服务与
+   免费数据库 → 记下后端地址 `https://<服务>.onrender.com`。
+   数据库二选一：Render 免费 Postgres（30 天无活动删除）或 Neon 免费档
+   （用户已有 Neon 账号/项目，在 Neon 里新建一个库，把连接串填进 Render
+   的 `DATABASE_URL`）。`JWT_SECRET` 与 `ADMIN_INIT_PASSWORD` 由 Render
+   自动生成，生成后复制保存好。
+2. **Vercel**（后做）：先连接 Vercel——Muse 的 Vercel 连接器目前是
+   **not_connected**，需用户点连接链接（`vercel authorize-url` 给出，
+   用 GitHub 账号 NV1D1A999 登录授权）。连上后在 Vercel 里 Import 仓库，
+   **Root Directory 填 `user-web`**，环境变量只填一个：
+   `NEXT_PUBLIC_USER_API_BASE=https://<后端地址>`（末尾不要加斜杠）。
+3. **CORS 接通**：回 Render 把 `USER_WEB_ORIGIN` 填成 Vercel 前端地址，
+   重新部署/重启后端，否则手机端登录会因跨域失败。
+4. 部署完按 `docs/DEPLOY-FREE-TIER.md` 第四节验证：首页 200 显示
+   “暂无赛事”、接口空列表、供应商 `not_configured`、手工录入 410、
+   注册→钱包 1000→建工单 201（测完删测试账号）。
+
+### 6. 免费档限制（已写入 DEPLOY-FREE-TIER.md 第五节）
+
+- Render 免费 Web Service：15 分钟无人访问休眠，下次打开约等 1 分钟唤醒；
+  每月 750 实例小时、512 MB、无持久磁盘；封 SMTP（找回密码邮件仍报
+  `mail_sent:false`）。
+- Render 免费 Postgres：30 天无活动删除；Neon 免费：每月 100 CU-hours、
+  1 GB、闲置 5 分钟缩零、无自动备份。
+- Vercel Hobby：每月 100 GB 带宽；大陆访问默认域名可能不稳定或需 VPN。
